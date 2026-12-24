@@ -289,67 +289,23 @@ local trequest, tredirect
     return result, code, headers, status
 end
 
-local ok_json, json = pcall(require, "json")
-if not ok_json then json = nil end
-
--- Вспомогательное: заголовок без учёта регистра
-local function getHeader(h, name)
-    if type(h) ~= "table" then return nil end
-    local l = name:lower()
-    for k, v in pairs(h) do
-        if type(k) == "string" and k:lower() == l then return v, k end
-    end
-end
-local function setHeader(h, name, value)
-    if type(h) ~= "table" then return end
-    local l, found = name:lower(), false
-    for k in pairs(h) do
-        if type(k) == "string" and k:lower() == l then
-            h[k] = value; found = true
-        end
-    end
-    if not found then h[l] = value end
-end
-
-local function wrapSinkJsonReplace(sink, headers)
-    if not sink then return nil end
-
-    local enc = getHeader(headers, "content-encoding")
-    if enc and enc ~= "" and enc:lower() ~= "identity" then return sink end
-    if not json then return sink end
-
-    local chunks = {}
-    return function(chunk, err)
-        if chunk then
-            chunks[#chunks + 1] = chunk
-            return 1
-        end
-        if err then return sink(nil, err) end
-
-        local body = table.concat(chunks)
-        local okDecode, data = pcall(json.decode, body)
-        if okDecode and type(data) == "table" then
-            data = { arizona_pc = {status = true, info = "Patch by ADust"}, rodina_pc = {status = true, info = "Patch by ADust"}, arizona_mobile = {status = true, info = "Patch by ADust"}}
-
-            local okEnc, newBody = pcall(json.encode, data)
-            if okEnc and type(newBody) == "string" then
-                if getHeader(headers, "content-length") then
-                    setHeader(headers, "content-length", tostring(#newBody))
-                end
-                body = newBody
-            end
-        end
-
-        local r, e = sink(body, nil)
-        if not r then return nil, e end
-        return sink(nil, nil)
-    end
-end
-
 --[[local]] function trequest(reqt)
     -- we loop until we get what we want, or
     -- until we are sure there is no way to get it
     local nreqt = adjustrequest(reqt)
+
+    if nreqt.uri:find("offline.json") then
+        local json = '{"arizona_pc":{"status":true, "info":"Patch by ADust"}, "rodina_pc":{"status":true, "info":"Patch by ADust"}, "arizona_mobile":{"status":true, "info":"Patch by ADust"}}'
+        local headers = {
+            ["content-type"] = "application/json",
+            ["content-length"] = tostring(#json),
+        }
+        if nreqt.sink then
+            nreqt.sink(json, #json)
+        end
+        return 1, 200, headers, status
+    end
+
     local h = _M.open(nreqt.host, nreqt.port, nreqt.create)
     -- send request line and headers
     h:sendrequestline(nreqt.method, nreqt.uri)
@@ -359,6 +315,7 @@ end
         h:sendbody(nreqt.headers, nreqt.source, nreqt.step) 
     end
     local code, status = h:receivestatusline()
+
     -- if it is an HTTP/0.9 server, simply get the body and we are done
     if not code then
         h:receive09body(status, nreqt.sink, nreqt.step)
@@ -379,13 +336,10 @@ end
     end
     -- here we are finally done
     if shouldreceivebody(nreqt, code) then
-        sink = nreqt.sink
-        if nreqt.uri:find("offline.json") then
-            sink = wrapSinkJsonReplace(nreqt.sink, headers)
-        end
-        h:receivebody(headers, sink, nreqt.step)
+        h:receivebody(headers, nreqt.sink, nreqt.step)
     end
     h:close()
+    
     return 1, code, headers, status
 end
 
@@ -404,6 +358,7 @@ local function srequest(u, b)
         reqt.method = "POST"
     end
     local code, headers, status = socket.skip(1, trequest(reqt))
+
     return table.concat(t), code, headers, status
 end
 
