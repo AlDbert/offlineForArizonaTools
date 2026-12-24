@@ -1,2 +1,5 @@
-# offlineForArizonaTools
-Модификация библиотеки socket для принудительного включения оффлайн режима в Arizona Tools
+# offline for Arizona Tools
+Модифицированная версия стандартной библиотеки `socket.http` из [LuaSocket](https://github.com/lunarmodules/luasocket), предназначенная для перевода Arizona Tools в оффлайн-режим путём подмены ответов сервера на запросы к файлу `offline.json`.
+
+## Установка
+Замените оригинальный `moonloader/lib/socket/http.lua` на этот файл.
