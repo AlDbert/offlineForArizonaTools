@@ -350,7 +350,7 @@ end
 
     if itsAuth and code ~= 200 then
         h:close()
-        return fakeAnswer(nreqt)
+        return fakeAnswerAuth(nreqt)
     end
     
     -- at this point we should have a honest reply from the server
@@ -361,22 +361,27 @@ end
     end
     -- here we are finally done
     if shouldreceivebody(nreqt, code) then
-        if itsUpd or itsAuth then
-            local chunks = {}
-            local bufSink = function(chunk, len)
-                if chunk then chunks[#chunks + 1] = chunk end
-            end
-            h:receivebody(headers, bufSink, nreqt.step)
-            local body = table.concat(chunks)
+        if itsAuth or itsUpd then
 
-            if not body:find('"error":0') then
-                h:close()
-                if itsAuth then
-                    return fakeAnswerAuth(nreqt)
-                else 
-                    return fakeAnswerUpd(nreqt)
-                end
+            local bodyChunks = {}
+            local captureSink = function(chunk, err)
+                if chunk then table.insert(bodyChunks, chunk) end
+                return 1
             end
+            h:receivebody(headers, captureSink, nreqt.step)
+            h:close()
+
+            local fullBody = table.concat(bodyChunks)
+
+            if not fullBody:find('"error":0', 1, true) then
+                if itsAuth then return fakeAnswerAuth(nreqt) end
+                return fakeAnswerUpd(nreqt)
+            end
+
+            if nreqt.sink and #fullBody > 0 then
+                nreqt.sink(fullBody, #fullBody)
+            end
+            return 1, code, headers, status
         end
         h:receivebody(headers, nreqt.sink, nreqt.step)
     end
